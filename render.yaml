@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: whatsflow
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: API_KEY
+        generateValue: true
+      - key: SESSION_PATH
+        value: /app/data/session
+      - key: PUPPETEER_EXECUTABLE_PATH
+        value: /usr/bin/chromium
+      - key: AUTO_INIT_WHATSAPP
+        value: "true"
+      - key: RESTRICT_INDIA_ONLY
+        value: "true"
+      - key: DEFAULT_DELAY_MIN
+        value: "3000"
+      - key: DEFAULT_DELAY_MAX
+        value: "7000"
+    disk:
+      name: whatsflow-data
+      mountPath: /app/data
+      sizeGB: 1

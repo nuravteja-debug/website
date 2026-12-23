@@ -9,6 +9,7 @@ class ScheduleService {
     this.jobs = [];
     this.timer = null;
     this.io = null;
+    this.processing = false;
     this.loadJobs();
     this.startWorker();
   }
@@ -88,6 +89,10 @@ class ScheduleService {
       message: `Scheduled future WhatsApp message to ${to} for ${scheduledDate.toLocaleString()}`
     });
 
+    if (scheduledDate.getTime() - Date.now() < 1000) {
+      setImmediate(() => this.processDueJobs());
+    }
+
     return job;
   }
 
@@ -104,41 +109,49 @@ class ScheduleService {
 
   startWorker() {
     if (this.timer) clearInterval(this.timer);
-    // Check every 10 seconds
+    // Check immediately, then every 10 seconds.
+    this.processDueJobs();
     this.timer = setInterval(() => {
       this.processDueJobs();
     }, 10000);
   }
 
   async processDueJobs() {
+    if (this.processing) return;
     if (whatsappService.getStatus().status !== 'READY') return;
 
-    const now = Date.now();
-    const pendingJobs = this.jobs.filter((j) => j.status === 'PENDING' && new Date(j.scheduledAt).getTime() <= now);
+    this.processing = true;
+    try {
+      const now = Date.now();
+      const pendingJobs = this.jobs.filter((j) => j.status === 'PENDING' && new Date(j.scheduledAt).getTime() <= now);
 
-    for (const job of pendingJobs) {
-      try {
-        console.log(`⏰ Executing scheduled message to ${job.to}`);
-        await whatsappService.sendMessage(job.to, job.message);
-        job.status = 'COMPLETED';
-        job.executedAt = new Date().toISOString();
-        this.saveJobs();
-        this.emitUpdate();
+      for (const job of pendingJobs) {
+        try {
+          console.log(`⏰ Executing scheduled message to ${job.to}`);
+          await whatsappService.sendMessage(job.to, job.message);
+          job.status = 'COMPLETED';
+          job.executedAt = new Date().toISOString();
+          delete job.error;
+          this.saveJobs();
+          this.emitUpdate();
 
-        whatsappService.addLog({
-          level: 'success',
-          type: 'schedule',
-          recipient: job.to,
-          message: `Scheduled message sent to ${job.to}`
-        });
-      } catch (err) {
-        console.error(`Failed executing scheduled message to ${job.to}:`, err);
-        job.status = 'FAILED';
-        job.error = err.message;
-        job.executedAt = new Date().toISOString();
-        this.saveJobs();
-        this.emitUpdate();
+          whatsappService.addLog({
+            level: 'success',
+            type: 'schedule',
+            recipient: job.to,
+            message: `Scheduled message sent to ${job.to}`
+          });
+        } catch (err) {
+          console.error(`Failed executing scheduled message to ${job.to}:`, err);
+          job.status = 'FAILED';
+          job.error = err.message;
+          job.executedAt = new Date().toISOString();
+          this.saveJobs();
+          this.emitUpdate();
+        }
       }
+    } finally {
+      this.processing = false;
     }
   }
 }

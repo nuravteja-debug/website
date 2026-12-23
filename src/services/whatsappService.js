@@ -163,6 +163,7 @@ class WhatsAppService {
       takeoverTimeoutMs: 10000,
       puppeteer: {
         headless: true,
+        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
@@ -354,6 +355,9 @@ class WhatsAppService {
       if (file) {
         if (typeof file === 'string' && fs.existsSync(file)) {
           media = MessageMedia.fromFilePath(file);
+        } else if (file.path && fs.existsSync(file.path)) {
+          // Disk storage (preferred – avoids whatsapp-web.js buffer id errors)
+          media = MessageMedia.fromFilePath(file.path);
         } else if (file.buffer && file.mimetype) {
           media = new MessageMedia(file.mimetype, file.buffer.toString('base64'), file.originalname);
         } else if (file.mimetype && file.base64) {
@@ -362,11 +366,14 @@ class WhatsAppService {
       }
 
       let sentMsg;
-      if (media && message) {
-        options.caption = message;
+      if (media) {
+        if (message) options.caption = message;
+        if (media.mimetype === 'application/pdf' || (typeof file === 'string' && file.toLowerCase().endsWith('.pdf'))) {
+            options.sendMediaAsDocument = true;
+            if (!media.filename) media.filename = 'Certificate.pdf';
+            delete options.caption; // sometimes captions on documents for new chats fail silently in WA Web
+        }
         sentMsg = await this.client.sendMessage(chatId, media, options);
-      } else if (media) {
-        sentMsg = await this.client.sendMessage(chatId, media);
       } else {
         sentMsg = await this.client.sendMessage(chatId, message);
       }

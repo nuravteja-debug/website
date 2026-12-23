@@ -250,8 +250,28 @@ async function triggerConnect() {
   }
 }
 
-// --- LIVE CHAT INTERFACE LOGIC ---
+// ============================================================
+// --- LIVE CHAT (WhatsApp-Style) ---
+// ============================================================
 
+let allChatsList = [];       // full list for filter
+let chatUnreadMap = {};      // chatId → unread count
+
+// Colour gradient pool for avatar backgrounds
+const AVATAR_GRADIENTS = [
+  'linear-gradient(135deg,#10b981,#6366f1)',
+  'linear-gradient(135deg,#f59e0b,#ef4444)',
+  'linear-gradient(135deg,#06b6d4,#8b5cf6)',
+  'linear-gradient(135deg,#ec4899,#f97316)',
+  'linear-gradient(135deg,#14b8a6,#3b82f6)',
+];
+
+function chatAvatarGradient(name) {
+  const code = [...(name || '?')].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return AVATAR_GRADIENTS[code % AVATAR_GRADIENTS.length];
+}
+
+// ── Load Contacts ────────────────────────────────────────────
 async function loadChats() {
   const container = document.getElementById('chats-list-container');
   if (!container) return;
@@ -260,107 +280,256 @@ async function loadChats() {
     const res = await fetch('/api/v1/chats');
     const result = await res.json();
     if (result.success && Array.isArray(result.data)) {
-      if (result.data.length === 0) {
-        container.innerHTML = '<p style="padding: 1rem; color: var(--text-muted); font-size: 0.85rem;">No active chats found.</p>';
-        return;
-      }
-      container.innerHTML = result.data
-        .map(
-          (c) => `
-        <div class="chat-contact-item ${activeChatId === c.id ? 'active' : ''}" onclick="selectChat('${c.id}', '${c.name.replace(/'/g, "\\'")}')" style="padding: 0.85rem 1rem; border-bottom: 1px solid var(--border-glass); cursor: pointer; transition: background 0.2s;">
-          <div style="display: flex; justify-content: space-between; font-weight: 600; font-size: 0.9rem;">
-            <span>${c.name}</span>
-            ${c.unreadCount ? `<span class="brand-badge">${c.unreadCount}</span>` : ''}
-          </div>
-          <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-            ${c.lastMessage || 'Click to view messages'}
-          </div>
-        </div>
-      `
-        )
-        .join('');
+      allChatsList = result.data;
+      renderChatContacts(allChatsList);
     }
   } catch (err) {
-    container.innerHTML = `<p style="padding:1rem; color:var(--accent-rose);">Error loading chats: ${err.message}</p>`;
+    container.innerHTML = `<div style="padding:1rem;color:var(--accent-rose);font-size:0.85rem;">⚠️ Error: ${err.message}</div>`;
   }
 }
 
+function renderChatContacts(chats) {
+  const container = document.getElementById('chats-list-container');
+  if (!container) return;
+
+  if (!chats || chats.length === 0) {
+    container.innerHTML = `
+      <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);font-size:0.85rem;">
+        <div style="font-size:2rem;margin-bottom:0.5rem;">📭</div>
+        No chats found. Make sure WhatsApp is connected.
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = chats.map((c) => {
+    const initial = (c.name || '?').charAt(0).toUpperCase();
+    const grad = chatAvatarGradient(c.name);
+    const unread = chatUnreadMap[c.id] || c.unreadCount || 0;
+    const isActive = activeChatId === c.id;
+    const lastTime = c.timestamp ? new Date(c.timestamp * 1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
+    const preview = c.lastMessage ? c.lastMessage.substring(0, 35) : 'Tap to view messages';
+
+    return `
+      <div class="wachat-contact ${isActive ? 'active' : ''}"
+           id="contact-row-${c.id}"
+           onclick="selectChat('${c.id}','${c.name.replace(/'/g,"\\'")}')">
+        <div class="wachat-avatar" style="background:${grad};">${initial}</div>
+        <div class="wachat-contact-info">
+          <div class="wachat-contact-row1">
+            <span class="wachat-contact-name">${c.name}</span>
+            <span class="wachat-contact-time">${lastTime}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div class="wachat-contact-preview">
+              ${c.lastMessage && !c.lastMessage.startsWith('[') ? '✓✓ ' : ''}${preview}
+            </div>
+            ${unread > 0 ? `<span class="wachat-unread-badge">${unread}</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function filterChatContacts(query) {
+  const q = query.toLowerCase();
+  const filtered = allChatsList.filter(c =>
+    (c.name || '').toLowerCase().includes(q) || c.id.includes(q)
+  );
+  renderChatContacts(filtered);
+}
+
+// ── Select / Open a Chat ─────────────────────────────────────
 async function selectChat(chatId, name) {
   activeChatId = chatId;
   activeChatName = name;
+
+  // Clear unread badge
+  delete chatUnreadMap[chatId];
+
+  // Update header
+  const initial = (name || '?').charAt(0).toUpperCase();
+  const grad = chatAvatarGradient(name);
+  const avatarEl = document.getElementById('chat-thread-avatar');
+  if (avatarEl) { avatarEl.textContent = initial; avatarEl.style.background = grad; }
   document.getElementById('chat-thread-title').textContent = name;
-  document.getElementById('chat-thread-sub').textContent = chatId;
-  document.getElementById('chat-input-msg').disabled = false;
-  document.getElementById('btn-chat-send').disabled = false;
+  document.getElementById('chat-thread-sub').textContent = 'online';
+  document.getElementById('chat-thread-sub').style.color = 'var(--accent-green)';
+  document.getElementById('btn-chat-refresh').style.display = 'inline-flex';
 
-  loadChats(); // refresh list active state
+  // Enable input
+  const input = document.getElementById('chat-input-msg');
+  const sendBtn = document.getElementById('btn-chat-send');
+  input.disabled = false;
+  sendBtn.disabled = false;
+  input.placeholder = `Message ${name}...`;
+  input.focus();
 
+  // Re-render sidebar
+  renderChatContacts(allChatsList);
+
+  // Clear messages area and show loading
   const container = document.getElementById('chat-messages-container');
-  container.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 0.85rem; margin: auto;">Loading chat messages...</p>';
+  container.innerHTML = `
+    <div style="text-align:center;margin:auto;color:var(--text-muted);">
+      <div class="wachat-typing" style="margin:auto;">
+        <div class="wachat-typing-dot"></div>
+        <div class="wachat-typing-dot"></div>
+        <div class="wachat-typing-dot"></div>
+      </div>
+      <p style="margin-top:0.75rem;font-size:0.8rem;">Loading messages...</p>
+    </div>`;
 
   try {
     const res = await fetch(`/api/v1/chats/${encodeURIComponent(chatId)}/messages`);
     const result = await res.json();
+    container.innerHTML = '';
     if (result.success && Array.isArray(result.data)) {
-      container.innerHTML = '';
-      result.data.forEach((m) => appendChatMessage(m));
-      container.scrollTop = container.scrollHeight;
+      if (result.data.length === 0) {
+        container.innerHTML = `<div style="text-align:center;margin:auto;color:var(--text-muted);">
+          <div style="font-size:2.5rem;">💬</div><p>No messages yet. Say hello!</p></div>`;
+      } else {
+        result.data.forEach((m) => appendChatMessage(m, false));
+        container.scrollTop = container.scrollHeight;
+      }
     }
   } catch (err) {
-    container.innerHTML = `<p style="color:var(--accent-rose);">Failed to load messages: ${err.message}</p>`;
+    container.innerHTML = `<p style="color:var(--accent-rose);text-align:center;">Failed: ${err.message}</p>`;
   }
 }
 
-function appendChatMessage(m) {
+// ── Render a Single Message Bubble ───────────────────────────
+function appendChatMessage(m, animate = true) {
   const container = document.getElementById('chat-messages-container');
   if (!container) return;
 
+  // Remove empty state if present
+  const emptyState = document.getElementById('chat-empty-state');
+  if (emptyState) emptyState.remove();
+
   const isMe = m.fromMe;
-  const bubble = document.createElement('div');
-  bubble.style.cssText = `
-    max-width: 70%;
-    padding: 0.65rem 0.9rem;
-    border-radius: var(--radius-md);
-    font-size: 0.88rem;
-    line-height: 1.4;
-    align-self: ${isMe ? 'flex-end' : 'flex-start'};
-    background: ${isMe ? 'linear-gradient(135deg, #059669, #10b981)' : 'rgba(255,255,255,0.08)'};
-    color: #ffffff;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-  `;
-  bubble.innerHTML = `
-    <div>${m.body || '[Media Attachment]'}</div>
-    <div style="font-size: 0.68rem; opacity: 0.7; text-align: right; margin-top: 4px;">
-      ${m.timestamp ? new Date(m.timestamp * 1000).toLocaleTimeString() : ''}
-    </div>
-  `;
-  container.appendChild(bubble);
+  const ts = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
+  const timeStr = ts.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+  const dateStr = ts.toLocaleDateString([], { weekday:'short', month:'short', day:'numeric' });
+
+  // Date separator — check if we need one
+  const lastSep = container.querySelector('.wachat-date-sep:last-of-type');
+  const lastSepText = lastSep ? lastSep.getAttribute('data-date') : null;
+  if (lastSepText !== dateStr) {
+    const sep = document.createElement('div');
+    sep.className = 'wachat-date-sep';
+    sep.setAttribute('data-date', dateStr);
+    sep.innerHTML = `<span>${dateStr}</span>`;
+    container.appendChild(sep);
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = `wachat-bubble-wrap ${isMe ? 'me' : 'them'}`;
+  if (!animate) wrap.style.animation = 'none';
+
+  const bodyText = (m.body || '').replace(/\n/g, '<br>') || '<em style="opacity:0.6">[Media]</em>';
+
+  wrap.innerHTML = `
+    <div class="wachat-bubble ${isMe ? 'me' : 'them'}">
+      <div>${bodyText}</div>
+      <div class="wachat-bubble-meta">
+        <span>${timeStr}</span>
+        ${isMe ? '<span class="wachat-tick">✓✓</span>' : ''}
+      </div>
+    </div>`;
+
+  container.appendChild(wrap);
   container.scrollTop = container.scrollHeight;
 }
 
-// Live Chat Send Form
-const formChatSend = document.getElementById('form-chat-send');
-if (formChatSend) {
-  formChatSend.addEventListener('submit', async (e) => {
+// ── Send Message ─────────────────────────────────────────────
+async function submitChatMessage() {
+  if (!activeChatId) return;
+  const input = document.getElementById('chat-input-msg');
+  const sendBtn = document.getElementById('btn-chat-send');
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  // Optimistic UI
+  input.value = '';
+  input.style.height = 'auto';
+  appendChatMessage({ fromMe: true, body: msg, timestamp: Date.now() / 1000 });
+  sendBtn.disabled = true;
+
+  try {
+    await fetch(`/api/v1/chats/${encodeURIComponent(activeChatId)}/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+  } catch (err) {
+    showChatToast(`⚠️ Send failed: ${err.message}`);
+  } finally {
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+function handleChatKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    if (!activeChatId) return;
-    const input = document.getElementById('chat-input-msg');
-    const msg = input.value.trim();
-    if (!msg) return;
+    submitChatMessage();
+  }
+}
 
-    input.value = '';
-    appendChatMessage({ fromMe: true, body: msg, timestamp: Date.now() / 1000 });
+function autoResizeChatInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
 
-    try {
-      await fetch(`/api/v1/chats/${encodeURIComponent(activeChatId)}/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: msg })
-      });
-    } catch (err) {
-      alert(`Failed to send message: ${err.message}`);
+// ── Real-time Incoming Message ───────────────────────────────
+socket.on('new_incoming_chat_message', (msg) => {
+  // Flash the contact row
+  const contactRow = document.getElementById(`contact-row-${msg.from}`);
+  if (contactRow) {
+    contactRow.classList.remove('flash');
+    void contactRow.offsetWidth; // reflow
+    contactRow.classList.add('flash');
+  }
+
+  if (activeChatId && activeChatId === msg.from) {
+    // Open chat → append directly
+    appendChatMessage({ fromMe: false, body: msg.body, timestamp: msg.timestamp });
+  } else {
+    // Different chat → increment unread + show toast
+    chatUnreadMap[msg.from] = (chatUnreadMap[msg.from] || 0) + 1;
+    showChatToast(`📩 ${msg.senderName}: ${(msg.body || '[Media]').substring(0, 40)}`, msg.from);
+  }
+
+  // Update last message preview in contact list
+  const chat = allChatsList.find(c => c.id === msg.from);
+  if (chat) {
+    chat.lastMessage = msg.body;
+    chat.timestamp = msg.timestamp;
+  }
+
+  renderChatContacts(allChatsList);
+});
+
+// ── Toast Notification ───────────────────────────────────────
+let toastTimer = null;
+function showChatToast(text, jumpToChatId = null) {
+  const existing = document.querySelector('.wachat-toast');
+  if (existing) existing.remove();
+  if (toastTimer) clearTimeout(toastTimer);
+
+  const toast = document.createElement('div');
+  toast.className = 'wachat-toast';
+  toast.textContent = text;
+  toast.onclick = () => {
+    toast.remove();
+    if (jumpToChatId) {
+      switchTab('tab-chat');
+      const chat = allChatsList.find(c => c.id === jumpToChatId);
+      if (chat) selectChat(chat.id, chat.name);
     }
-  });
+  };
+  document.body.appendChild(toast);
+  toastTimer = setTimeout(() => toast.remove(), 5000);
 }
 
 // --- API KEYS GENERATOR MANAGEMENT ---
@@ -487,11 +656,22 @@ function renderScheduledJobs(jobs) {
 
 const formSchedule = document.getElementById('form-schedule');
 if (formSchedule) {
+  const datetimeInput = document.getElementById('sched-datetime');
+  if (datetimeInput) {
+    const formatLocalDatetime = (date) => {
+      const offset = date.getTimezoneOffset() * 60000;
+      return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+    };
+    datetimeInput.min = formatLocalDatetime(new Date(Date.now() + 60000));
+    datetimeInput.value = formatLocalDatetime(new Date(Date.now() + 300000));
+  }
+
   formSchedule.addEventListener('submit', async (e) => {
     e.preventDefault();
     const to = document.getElementById('sched-phone').value;
-    const scheduledAt = document.getElementById('sched-datetime').value;
+    const scheduledAtInput = document.getElementById('sched-datetime').value;
     const message = document.getElementById('sched-message').value;
+    const scheduledAt = scheduledAtInput ? new Date(scheduledAtInput).toISOString() : '';
 
     try {
       const res = await fetch('/api/v1/scheduled', {

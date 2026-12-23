@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "id": "sched-fa84839b",
+    "to": "9876543210",
+    "message": "Browser scheduler verification",
+    "scheduledAt": "2026-12-22T17:09:00.000Z",
+    "status": "CANCELLED",
+    "createdAt": "2026-12-22T17:05:30.347Z"
+  },
+  {
+    "id": "sched-e55bc71d",
+    "to": "9876543210",
+    "message": "Scheduler verification",
+    "scheduledAt": "2026-12-22T17:30:00.000Z",
+    "status": "CANCELLED",
+    "createdAt": "2026-12-22T16:42:42.512Z"
+  },
+  {
+    "id": "sched-70fb6556",
+    "to": "919999999999",
+    "message": "Test scheduled message — auto-cancelled",
+    "scheduledAt": "2026-10-02T18:36:18.000Z",
+    "status": "CANCELLED",
+    "createdAt": "2026-10-02T17:36:18.005Z"
+  }
+]

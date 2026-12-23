@@ -21,7 +21,8 @@ class ApiKeyService {
         this.keys = JSON.parse(data);
       } else {
         // Seed default initial key if needed
-        const defaultKey = process.env.API_KEY || 'whatsflow_secret_key_12345';
+        const randomFallback = `wf_live_${uuidv4().replace(/-/g, '').substring(0, 24)}`;
+        const defaultKey = process.env.API_KEY || randomFallback;
         this.keys = [
           {
             id: 'key-master',

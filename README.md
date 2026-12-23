@@ -57,9 +57,10 @@ Create a `.env` file in the project root (or copy from `.env.example`):
 
 ```env
 PORT=3000
-API_KEY=whatsflow_secret_key_12345
+API_KEY=replace_with_a_random_64_character_secret
 SESSION_PATH=./data/session
 HEADLESS=true
+AUTO_INIT_WHATSAPP=true
 
 DEFAULT_DELAY_MIN=3000
 DEFAULT_DELAY_MAX=7000
@@ -79,6 +80,65 @@ npm start
 
 Open your browser and navigate to:
 👉 **`http://localhost:3000`**
+
+---
+
+## Render deployment
+
+This repository includes a Docker-based Render Blueprint:
+
+1. Push the repository to GitHub.
+2. In Render, select **New > Blueprint** and connect the repository.
+3. Apply `render.yaml`. Render generates an `API_KEY` automatically.
+4. Wait for the Docker build to finish, then open the service URL.
+5. Scan the QR code from the dashboard to authenticate WhatsApp.
+
+The Blueprint mounts a persistent 1 GB disk at `/app/data`, which stores the WhatsApp session and application data. A persistent disk is normally required on paid Render services; verify disk support for your Render plan.
+
+Set your API key locally for the Python SDK:
+
+```bash
+export WHATSFLOW_BASE_URL="https://your-service.onrender.com"
+export WHATSFLOW_API_KEY="the-generated-api-key"
+python whatsflow.py
+```
+
+Do not put API keys in source files or commit `.env`.
+
+---
+
+## ☁️ Always-on VPS deployment
+
+Free application-hosting tiers commonly sleep or discard local files, so they are not suitable for a continuously connected WhatsApp Web session. For an always-on setup, use an always-free VPS if one is available to your account and region (for example, Oracle Cloud Free Tier; availability and free-tier terms can change).
+
+This deployment uses Docker Compose, keeps WhatsApp authentication and app data in a persistent volume, and binds the dashboard to localhost rather than exposing it publicly. Use a private access layer such as Tailscale to reach it securely.
+
+1. Create an Ubuntu VPS with enough memory to run Node.js and headless Chromium. Install Docker Engine and the Docker Compose plugin.
+2. Clone this repository on the VPS and create the environment file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Generate a strong API key and put it in `.env` as `API_KEY`:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   Keep `.env` private; do not commit it or share the generated key.
+4. Build and start WhatsFlow:
+
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f whatsflow
+   ```
+
+5. Install and sign in to Tailscale on the VPS and the devices you will use. Use Tailscale Serve to securely publish `http://127.0.0.1:3000` to your tailnet, then open the HTTPS address it provides and connect WhatsApp by scanning the QR code.
+
+The Compose file automatically restarts the container and stores WhatsApp session files, schedules, and app data in the `whatsflow-data` volume. Do not use `docker compose down -v` unless you intend to delete that data and pair WhatsApp again. Leave port `3000` closed in the VPS firewall; the dashboard is intended to be reached through the private access layer.
+
+This requires creating and configuring the VPS account yourself. A provider's free tier is subject to its capacity, eligibility, and policy limits, so uninterrupted free service cannot be guaranteed.
 
 ---
 
@@ -116,7 +176,7 @@ x-api-key: your_secret_api_key
 ```bash
 curl -X POST http://localhost:3000/api/v1/send-message \
   -H "Content-Type: application/json" \
-  -H "x-api-key: whatsflow_secret_key_12345" \
+  -H "x-api-key: $API_KEY" \
   -d '{
     "to": "14155552671",
     "message": "Hello from WhatsFlow REST API!"
@@ -129,7 +189,7 @@ import requests
 
 url = "http://localhost:3000/api/v1/send-message"
 headers = {
-    "x-api-key": "whatsflow_secret_key_12345",
+    "x-api-key": "your-generated-api-key",
     "Content-Type": "application/json"
 }
 payload = {
@@ -147,7 +207,7 @@ const response = await fetch('http://localhost:3000/api/v1/send-message', {
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
-    'x-api-key': 'whatsflow_secret_key_12345'
+    'x-api-key': 'your-generated-api-key'
   },
   body: JSON.stringify({
     to: '14155552671',

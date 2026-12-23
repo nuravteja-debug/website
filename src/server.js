@@ -48,6 +48,11 @@ scheduleService.setSocketIO(io);
 // API Routes
 app.use('/api/v1', apiRoutes);
 
+// Health check for Render and container platforms
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
+
 // Static files for dashboard frontend
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -78,10 +83,12 @@ server.listen(PORT, () => {
 =====================================================
 🌐 Dashboard UI : http://localhost:${PORT}
 🔌 REST API     : http://localhost:${PORT}/api/v1
-🔑 API Key      : ${process.env.API_KEY || '(None set)'}
+🔑 API Key      : ${process.env.API_KEY ? 'configured' : '(None set)'}
 =====================================================
   `);
 
-  // Auto initialize WhatsApp Web on startup
-  whatsappService.initialize();
+  // Auto initialize WhatsApp Web on startup unless explicitly disabled
+  if (process.env.AUTO_INIT_WHATSAPP !== 'false') {
+    whatsappService.initialize();
+  }
 });

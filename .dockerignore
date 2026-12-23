@@ -1,10 +1,10 @@
 node_modules
+.venv
 .wwebjs_auth
 .wwebjs_cache
-data/session
-data/test-session
-data/chat_history.json
+data
 .env
+.env.*
 *.log
 .git
 .gitignore

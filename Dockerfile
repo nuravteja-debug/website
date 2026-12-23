@@ -4,6 +4,7 @@ FROM node:20-slim
 # Install ALL system libraries required by Puppeteer's bundled Chrome
 RUN apt-get update && apt-get install -y \
     ca-certificates \
+    chromium \
     fonts-liberation \
     libasound2 \
     libatk-bridge2.0-0 \
@@ -15,7 +16,7 @@ RUN apt-get update && apt-get install -y \
     libexpat1 \
     libfontconfig1 \
     libgbm1 \
-    libgcc1 \
+    libgcc-s1 \
     libglib2.0-0 \
     libgtk-3-0 \
     libnspr4 \
@@ -50,12 +51,12 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install Node dependencies (including Puppeteer — it will download Chrome here)
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 
 # Copy app source
 COPY . .
 
-# Expose the app port (Railway reads $PORT automatically)
+# Expose the app port (Render and other platforms set $PORT automatically)
 EXPOSE 3000
 
 # Start the server

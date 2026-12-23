@@ -8,8 +8,16 @@ const apiKeyService = require('../services/apiKeyService');
 const scheduleService = require('../services/scheduleService');
 const chatHistoryService = require('../services/chatHistoryService');
 
-// Multer memory storage for file uploads
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+// Multer disk storage for reliable file uploads (avoids whatsapp-web.js buffer issues)
 const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, os.tmpdir()),
+    filename: (req, file, cb) => cb(null, `wf_${Date.now()}_${file.originalname}`)
+  }),
   limits: { fileSize: 25 * 1024 * 1024 } // 25MB limit
 });
 
@@ -118,6 +126,41 @@ router.post('/send-message', upload.single('file'), async (req, res) => {
       success: false,
       error: error.message
     });
+  }
+});
+
+// Send media as base64 JSON — avoids multipart/disk issues with whatsapp-web.js
+router.post('/send-media-base64', async (req, res) => {
+  try {
+    const { to, message, base64, mimetype, filename } = req.body;
+    if (!to || !base64 || !mimetype) {
+      return res.status(400).json({ success: false, error: '"to", "base64" and "mimetype" are required.' });
+    }
+    const file = { base64, mimetype, filename: filename || 'file' };
+    const result = await whatsappService.sendMessage(to, message || '', file);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Send a file that already exists on the server disk — most reliable for large images
+// Uses MessageMedia.fromFilePath() which is whatsapp-web.js's native local file method
+router.post('/send-localfile', async (req, res) => {
+  try {
+    const { to, message, filepath } = req.body;
+    if (!to || !filepath) {
+      return res.status(400).json({ success: false, error: '"to" and "filepath" are required.' });
+    }
+    const absPath = path.resolve(filepath);
+    if (!fs.existsSync(absPath)) {
+      return res.status(400).json({ success: false, error: `File not found: ${absPath}` });
+    }
+    // Pass as a string — whatsappService.sendMessage handles strings via fromFilePath()
+    const result = await whatsappService.sendMessage(to, message || '', absPath);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
